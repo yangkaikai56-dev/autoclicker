@@ -9,8 +9,52 @@
         android:id="@+id/tv_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textSize="14sp"
+        android:textSize="13sp"
+        android:paddingBottom="6dp" />
+
+    <TextView
+        android:id="@+id/tv_script"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="15sp"
+        android:textStyle="bold"
         android:paddingBottom="8dp" />
+
+    <!-- 脚本管理 -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_script"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="切换脚本" />
+
+            <Button
+                android:id="@+id/btn_script_new"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="新建" />
+
+            <Button
+                android:id="@+id/btn_script_rename"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="重命名" />
+
+            <Button
+                android:id="@+id/btn_script_delete"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="删除" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -45,7 +89,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="添加步骤" />
+            android:text="添加动作" />
 
         <Button
             android:id="@+id/btn_toggle"
@@ -59,9 +103,9 @@
         android:id="@+id/tv_empty"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="还没有步骤,点「添加步骤」开始。长按列表项可排序/删除。"
-        android:paddingTop="16dp"
-        android:textSize="14sp" />
+        android:text="当前脚本还没有动作,点「添加动作」开始。长按动作可排序/删除。"
+        android:paddingTop="12dp"
+        android:textSize="13sp" />
 
     <ListView
         android:id="@+id/list"
