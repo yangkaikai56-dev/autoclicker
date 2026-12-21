@@ -95,5 +95,46 @@
                 android:inputType="number"
                 android:hint="等待时长(ms)" />
         </LinearLayout>
+
+        <!-- 条件分隔 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="10dp"
+            android:background="#DDDDDD" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="执行条件(无条件则直接执行)"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:paddingBottom="6dp" />
+
+        <Spinner
+            android:id="@+id/sp_cond_mode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:entries="@array/cond_modes" />
+
+        <EditText
+            android:id="@+id/et_cond_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="条件文字,如:开始游戏" />
+
+        <EditText
+            android:id="@+id/et_cond_timeout"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="number"
+            android:hint="最长等待(ms),0=只检查一次" />
+
+        <Spinner
+            android:id="@+id/sp_cond_fail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:entries="@array/cond_fail" />
     </LinearLayout>
 </ScrollView>
