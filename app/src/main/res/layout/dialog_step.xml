@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <!-- 点击文字 -->
+        <LinearLayout
+            android:id="@+id/f_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <EditText
+                android:id="@+id/et_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="要识别并点击的文字" />
+
+            <Spinner
+                android:id="@+id/sp_match"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:entries="@array/match_modes" />
+        </LinearLayout>
+
+        <!-- 点击坐标 -->
+        <LinearLayout
+            android:id="@+id/f_point"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/et_x"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="number"
+                android:hint="X 坐标" />
+
+            <EditText
+                android:id="@+id/et_y"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:inputType="number"
+                android:hint="Y 坐标" />
+        </LinearLayout>
+
+        <!-- 滑动 -->
+        <LinearLayout
+            android:id="@+id/f_swipe"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <Spinner
+                android:id="@+id/sp_dir"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:entries="@array/swipe_dirs" />
+
+            <EditText
+                android:id="@+id/et_dist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:hint="滑动距离(px)" />
+
+            <EditText
+                android:id="@+id/et_dur"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:hint="持续时间(ms)" />
+        </LinearLayout>
+
+        <!-- 等待 -->
+        <LinearLayout
+            android:id="@+id/f_wait"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <EditText
+                android:id="@+id/et_wait"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="number"
+                android:hint="等待时长(ms)" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">自动点击助手</string>
+    <string name="acc_label">自动点击助手 · 无障碍服务</string>
+    <string name="acc_description">用于按文字识别屏幕并点击、定时点击和上下滑动。所有操作仅在本机进行,不上传任何数据。</string>
+</resources>

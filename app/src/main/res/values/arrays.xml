@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="match_modes">
+        <item>包含匹配</item>
+        <item>完全相同</item>
+    </string-array>
+    <string-array name="swipe_dirs">
+        <item>上滑</item>
+        <item>下滑</item>
+    </string-array>
+</resources>
