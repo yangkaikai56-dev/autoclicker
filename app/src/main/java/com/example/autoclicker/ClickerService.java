@@ -27,7 +27,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 无障碍服务:按配置执行「点击文字 / 点击坐标 / 滑动 / 等待」,可循环、可倒计时启动。 */
+/** 无障碍服务:按脚本执行「点击文字 / 点击坐标 / 滑动 / 等待」,支持条件、循环、倒计时。 */
 public class ClickerService extends AccessibilityService {
     static ClickerService instance;
 
@@ -38,7 +38,6 @@ public class ClickerService extends AccessibilityService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean running = false;
-    private Runnable stepRunnable;
     private ActionReceiver receiver;
 
     @Override
@@ -70,9 +69,7 @@ public class ClickerService extends AccessibilityService {
     }
 
     @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        // 事件驱动非必需;点击时主动读取当前窗口即可。
-    }
+    public void onAccessibilityEvent(AccessibilityEvent event) { }
 
     @Override
     public void onInterrupt() { }
@@ -85,19 +82,17 @@ public class ClickerService extends AccessibilityService {
 
     void start() {
         if (running) return;
-        JSONArray steps = Steps.load(this);
+        JSONArray steps = Steps.currentSteps(this);
         if (steps.length() == 0) {
-            updateNotification("没有步骤,请先在应用里添加");
+            updateNotification("当前脚本没有动作,请先在应用里添加");
             return;
         }
         long countdown = Steps.countdown(this);
         running = true;
         if (countdown > 0) {
             updateNotification("倒计时 " + (countdown / 1000) + " 秒后开始…");
-            handler.postDelayed(new Runnable() {
-                @Override public void run() {
-                    if (running) { updateNotification("运行中"); runStep(0); }
-                }
+            handler.postDelayed(() -> {
+                if (running) { updateNotification("运行中"); runStep(0); }
             }, countdown);
         } else {
             updateNotification("运行中");
@@ -108,7 +103,6 @@ public class ClickerService extends AccessibilityService {
     void stop() {
         running = false;
         handler.removeCallbacksAndMessages(null);
-        stepRunnable = null;
         updateNotification("已停止");
     }
 
@@ -120,24 +114,56 @@ public class ClickerService extends AccessibilityService {
 
     private void runStep(final int index) {
         if (!running) return;
-        final JSONArray steps = Steps.load(this);
+        final JSONArray steps = Steps.currentSteps(this);
         if (index >= steps.length()) {
             long loop = Steps.loopInterval(this);
-            updateNotification("本轮完成 · " + loop + "ms 后循环");
-            stepRunnable = new Runnable() {
-                @Override public void run() {
-                    if (running) runStep(0);
-                }
-            };
-            handler.postDelayed(stepRunnable, Math.max(50L, loop));
+            updateNotification("一轮完成 · " + loop + "ms 后循环");
+            handler.postDelayed(() -> { if (running) runStep(0); }, Math.max(50L, loop));
             return;
         }
 
         JSONObject step = steps.optJSONObject(index);
-        if (step == null) { runStep(index + 1); return; }
-        String type = step.optString("type", "");
-        long after = 300L; // 每步之后默认间隔,避免点太快
+        if (step == null) { next(index, 300L); return; }
 
+        // 先检查条件
+        String mode = step.optString("cond_mode", Steps.COND_NONE);
+        if (!Steps.COND_NONE.equals(mode)) {
+            long timeout = step.optLong("cond_timeout", 0);
+            checkConditionThen(step, index, timeout, 0);
+            return;
+        }
+
+        executeAction(step, index);
+    }
+
+    /** 轮询条件,直到满足或超时。 */
+    private void checkConditionThen(final JSONObject step, final int index,
+                                    final long timeout, final long elapsed) {
+        if (!running) return;
+        String screen = readScreenText();
+        if (Steps.conditionMet(step, screen)) {
+            updateNotification("条件满足,执行动作");
+            executeAction(step, index);
+            return;
+        }
+        if (timeout > 0 && elapsed >= timeout) {
+            String fail = step.optString("cond_on_fail", Steps.FAIL_SKIP);
+            updateNotification("条件超时:" + (Steps.FAIL_ABORT.equals(fail) ? "停止" : "跳过"));
+            if (Steps.FAIL_ABORT.equals(fail)) {
+                stop();
+            } else {
+                next(index, 300L);
+            }
+            return;
+        }
+        // 未满足且未超时,200ms 后再查
+        handler.postDelayed(() -> checkConditionThen(step, index, timeout, elapsed + 200L), 200L);
+    }
+
+    /** 执行单个动作,然后调度下一步。 */
+    private void executeAction(JSONObject step, int index) {
+        String type = step.optString("type", "");
+        long after = 300L;
         switch (type) {
             case Steps.TYPE_CLICK_TEXT: {
                 String text = step.optString("text", "");
@@ -162,25 +188,38 @@ public class ClickerService extends AccessibilityService {
                 after = Math.max(300L, duration + 100L);
                 break;
             }
-            case Steps.TYPE_WAIT: {
+            case Steps.TYPE_WAIT:
                 after = step.optLong("ms", 500);
                 updateNotification("等待 " + after + "ms");
                 break;
-            }
             default:
                 break;
         }
+        next(index, after);
+    }
 
-        final int next = index + 1;
-        stepRunnable = new Runnable() {
-            @Override public void run() {
-                if (running) runStep(next);
-            }
-        };
-        handler.postDelayed(stepRunnable, after);
+    private void next(int index, long after) {
+        final int n = index + 1;
+        handler.postDelayed(() -> { if (running) runStep(n); }, after);
     }
 
     // ---------- 具体动作 ----------
+
+    /** 读取当前屏幕所有文字,拼成一个字符串(用于条件判断)。 */
+    private String readScreenText() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return "";
+        List<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        collect(root, nodes);
+        StringBuilder sb = new StringBuilder();
+        for (AccessibilityNodeInfo n : nodes) {
+            CharSequence t = n.getText();
+            CharSequence d = n.getContentDescription();
+            if (t != null && t.length() > 0) sb.append(t).append("\n");
+            if (d != null && d.length() > 0) sb.append(d).append("\n");
+        }
+        return sb.toString();
+    }
 
     private boolean clickByText(String text, boolean exact) {
         if (text == null || text.isEmpty()) return false;
@@ -272,7 +311,8 @@ public class ClickerService extends AccessibilityService {
                 .setContentIntent(piOpen)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
-        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, running ? "重新计时" : "开始", piStart));
+        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click,
+                running ? "重新计时" : "开始", piStart));
         b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, "停止", piStop));
         return b.build();
     }
