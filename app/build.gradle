@@ -51,3 +51,12 @@ android {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
 }
+
+// 统一 kotlin stdlib 版本,避免 appcompat 传递依赖里的 kotlin 冲突。
+configurations.all {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.jetbrains.kotlin') {
+            details.useVersion '1.8.22'
+        }
+    }
+}
