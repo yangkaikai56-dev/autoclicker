@@ -8,4 +8,15 @@
         <item>上滑</item>
         <item>下滑</item>
     </string-array>
+    <string-array name="cond_modes">
+        <item>无条件</item>
+        <item>屏幕包含</item>
+        <item>屏幕不包含</item>
+        <item>屏幕等于</item>
+        <item>屏幕不等于</item>
+    </string-array>
+    <string-array name="cond_fail">
+        <item>条件不满足时:跳过此动作</item>
+        <item>条件不满足时:停止脚本</item>
+    </string-array>
 </resources>
