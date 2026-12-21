@@ -27,27 +27,33 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 无障碍服务:按脚本执行「点击文字 / 点击坐标 / 滑动 / 等待」,支持条件、循环、倒计时。 */
+/** 无障碍服务:悬浮控制面板 + 每步提示 + 点击可视化,执行脚本动作。 */
 public class ClickerService extends AccessibilityService {
     static ClickerService instance;
 
     private static final String CHANNEL_ID = "autoclicker_channel";
     private static final int NOTIF_ID = 1;
+    private static final String ACTION_OPEN_CONTROL = "com.example.autoclicker.OPEN_CONTROL";
     private static final String ACTION_START = "com.example.autoclicker.START";
+    private static final String ACTION_PAUSE = "com.example.autoclicker.PAUSE";
     private static final String ACTION_STOP = "com.example.autoclicker.STOP";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private volatile boolean running = false;
     private ActionReceiver receiver;
+    private OverlayManager overlay;
 
     @Override
     public void onCreate() {
         super.onCreate();
         instance = this;
+        overlay = OverlayManager.get(this);
         createChannel();
         receiver = new ActionReceiver();
         IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_OPEN_CONTROL);
         filter.addAction(ACTION_START);
+        filter.addAction(ACTION_PAUSE);
         filter.addAction(ACTION_STOP);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -59,7 +65,8 @@ public class ClickerService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
-        stop();
+        pause();
+        if (overlay != null) overlay.hideControl();
         if (receiver != null) {
             unregisterReceiver(receiver);
             receiver = null;
@@ -76,38 +83,67 @@ public class ClickerService extends AccessibilityService {
 
     // ---------- 对外控制 ----------
 
+    /** 由 MainActivity 调用:显示悬浮控制面板(不立即运行)。 */
+    void openControl() {
+        if (!OverlayManager.canDraw(this)) {
+            overlayStatus("需要悬浮窗权限");
+            return;
+        }
+        overlay.showControl(
+                () -> { start(); },
+                () -> { pause(); },
+                () -> { stop(); overlay.hideControl(); }
+        );
+        overlayStatus("已就绪 · 点「开始」运行脚本");
+        updateNotification("悬浮窗已打开");
+    }
+
     void toggle() {
-        if (running) stop(); else start();
+        if (running) pause(); else start();
     }
 
     void start() {
         if (running) return;
         JSONArray steps = Steps.currentSteps(this);
         if (steps.length() == 0) {
-            updateNotification("当前脚本没有动作,请先在应用里添加");
+            overlayStatus("脚本无动作,请先添加");
+            updateNotification("当前脚本没有动作");
             return;
         }
         long countdown = Steps.countdown(this);
         running = true;
         if (countdown > 0) {
+            overlayStatus("倒计时 " + (countdown / 1000) + " 秒…");
             updateNotification("倒计时 " + (countdown / 1000) + " 秒后开始…");
             handler.postDelayed(() -> {
-                if (running) { updateNotification("运行中"); runStep(0); }
+                if (running) { overlayStatus("运行中"); runStep(0); }
             }, countdown);
         } else {
-            updateNotification("运行中");
+            overlayStatus("运行中");
             runStep(0);
         }
+    }
+
+    void pause() {
+        running = false;
+        handler.removeCallbacksAndMessages(null);
+        overlayStatus("已暂停 · 点「开始」继续");
+        updateNotification("已暂停");
     }
 
     void stop() {
         running = false;
         handler.removeCallbacksAndMessages(null);
+        overlayStatus("已停止");
         updateNotification("已停止");
     }
 
     boolean isRunning() {
         return running;
+    }
+
+    private void overlayStatus(String s) {
+        if (overlay != null) overlay.setStatus(s);
     }
 
     // ---------- 步骤执行 ----------
@@ -117,6 +153,7 @@ public class ClickerService extends AccessibilityService {
         final JSONArray steps = Steps.currentSteps(this);
         if (index >= steps.length()) {
             long loop = Steps.loopInterval(this);
+            overlayStatus("第 " + steps.length() + "/" + steps.length() + " 步完成 · " + loop + "ms 后循环");
             updateNotification("一轮完成 · " + loop + "ms 后循环");
             handler.postDelayed(() -> { if (running) runStep(0); }, Math.max(50L, loop));
             return;
@@ -125,7 +162,8 @@ public class ClickerService extends AccessibilityService {
         JSONObject step = steps.optJSONObject(index);
         if (step == null) { next(index, 300L); return; }
 
-        // 先检查条件
+        overlayStatus("第 " + (index + 1) + "/" + steps.length() + " 步 · " + Steps.describe(step).split("\n")[0]);
+
         String mode = step.optString("cond_mode", Steps.COND_NONE);
         if (!Steps.COND_NONE.equals(mode)) {
             long timeout = step.optLong("cond_timeout", 0);
@@ -142,12 +180,13 @@ public class ClickerService extends AccessibilityService {
         if (!running) return;
         String screen = readScreenText();
         if (Steps.conditionMet(step, screen)) {
-            updateNotification("条件满足,执行动作");
+            overlayStatus("条件满足 · 执行动作");
             executeAction(step, index);
             return;
         }
         if (timeout > 0 && elapsed >= timeout) {
             String fail = step.optString("cond_on_fail", Steps.FAIL_SKIP);
+            overlayStatus("条件超时 · " + (Steps.FAIL_ABORT.equals(fail) ? "停止" : "跳过"));
             updateNotification("条件超时:" + (Steps.FAIL_ABORT.equals(fail) ? "停止" : "跳过"));
             if (Steps.FAIL_ABORT.equals(fail)) {
                 stop();
@@ -156,7 +195,7 @@ public class ClickerService extends AccessibilityService {
             }
             return;
         }
-        // 未满足且未超时,200ms 后再查
+        overlayStatus("等待条件「" + step.optString("cond_text", "") + "」…");
         handler.postDelayed(() -> checkConditionThen(step, index, timeout, elapsed + 200L), 200L);
     }
 
@@ -169,6 +208,7 @@ public class ClickerService extends AccessibilityService {
                 String text = step.optString("text", "");
                 boolean exact = "exact".equals(step.optString("match", "contains"));
                 boolean ok = clickByText(text, exact);
+                overlayStatus(ok ? "已点击文字: " + text : "未找到文字: " + text);
                 updateNotification(ok ? "已点击文字: " + text : "未找到文字: " + text);
                 break;
             }
@@ -176,6 +216,7 @@ public class ClickerService extends AccessibilityService {
                 int x = step.optInt("x", 0);
                 int y = step.optInt("y", 0);
                 clickAt(x, y);
+                overlayStatus("已点击坐标 (" + x + "," + y + ")");
                 updateNotification("已点击坐标 (" + x + "," + y + ")");
                 break;
             }
@@ -184,12 +225,13 @@ public class ClickerService extends AccessibilityService {
                 int distance = step.optInt("distance", 400);
                 int duration = step.optInt("duration", 400);
                 swipe(up, distance, duration);
+                overlayStatus(up ? "已上滑" : "已下滑");
                 updateNotification(up ? "已上滑" : "已下滑");
-                after = Math.max(300L, duration + 100L);
                 break;
             }
             case Steps.TYPE_WAIT:
                 after = step.optLong("ms", 500);
+                overlayStatus("等待 " + after + "ms");
                 updateNotification("等待 " + after + "ms");
                 break;
             default:
@@ -205,7 +247,6 @@ public class ClickerService extends AccessibilityService {
 
     // ---------- 具体动作 ----------
 
-    /** 读取当前屏幕所有文字,拼成一个字符串(用于条件判断)。 */
     private String readScreenText() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return "";
@@ -236,10 +277,20 @@ public class ClickerService extends AccessibilityService {
                     ? s.equals(text) || ds.equals(text)
                     : (s.contains(text) || ds.contains(text));
             if (!match) continue;
-            if (n.isClickable() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+            if (n.isClickable() && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                Rect r = new Rect();
+                n.getBoundsInScreen(r);
+                overlay.markClick(r.centerX(), r.centerY());
+                return true;
+            }
             AccessibilityNodeInfo p = n.getParent();
             while (p != null) {
-                if (p.isClickable() && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                if (p.isClickable() && p.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    Rect r = new Rect();
+                    p.getBoundsInScreen(r);
+                    overlay.markClick(r.centerX(), r.centerY());
+                    return true;
+                }
                 p = p.getParent();
             }
             Rect r = new Rect();
@@ -256,12 +307,11 @@ public class ClickerService extends AccessibilityService {
         if (node == null) return;
         out.add(node);
         int count = node.getChildCount();
-        for (int i = 0; i < count; i++) {
-            collect(node.getChild(i), out);
-        }
+        for (int i = 0; i < count; i++) collect(node.getChild(i), out);
     }
 
     private void clickAt(int x, int y) {
+        overlay.markClick(x, y);
         Path path = new Path();
         path.moveTo(x, y);
         GestureDescription.Builder b = new GestureDescription.Builder();
@@ -274,6 +324,7 @@ public class ClickerService extends AccessibilityService {
         int cx = dm.widthPixels / 2;
         int startY = up ? dm.heightPixels * 3 / 4 : dm.heightPixels / 4;
         int endY = up ? startY - distance : startY + distance;
+        overlay.markSwipe(cx, startY, cx, endY);
         Path path = new Path();
         path.moveTo(cx, startY);
         path.lineTo(cx, endY);
@@ -297,11 +348,14 @@ public class ClickerService extends AccessibilityService {
         PendingIntent piStart = PendingIntent.getBroadcast(this, 0,
                 new Intent(ACTION_START).setPackage(getPackageName()),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent piStop = PendingIntent.getBroadcast(this, 1,
-                new Intent(ACTION_STOP).setPackage(getPackageName()),
+        PendingIntent piPause = PendingIntent.getBroadcast(this, 1,
+                new Intent(ACTION_PAUSE).setPackage(getPackageName()),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent piOpen = PendingIntent.getActivity(this, 2,
                 new Intent(this, MainActivity.class),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent piControl = PendingIntent.getBroadcast(this, 3,
+                new Intent(ACTION_OPEN_CONTROL).setPackage(getPackageName()),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL_ID)
@@ -311,9 +365,9 @@ public class ClickerService extends AccessibilityService {
                 .setContentIntent(piOpen)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
-        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click,
-                running ? "重新计时" : "开始", piStart));
-        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, "停止", piStop));
+        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, "悬浮窗", piControl));
+        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, "开始", piStart));
+        b.addAction(new NotificationCompat.Action(R.drawable.ic_stat_click, "暂停", piPause));
         return b.build();
     }
 
@@ -326,9 +380,12 @@ public class ClickerService extends AccessibilityService {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            if (ACTION_START.equals(action)) {
-                stop();
+            if (ACTION_OPEN_CONTROL.equals(action)) {
+                openControl();
+            } else if (ACTION_START.equals(action)) {
                 start();
+            } else if (ACTION_PAUSE.equals(action)) {
+                pause();
             } else if (ACTION_STOP.equals(action)) {
                 stop();
             }
