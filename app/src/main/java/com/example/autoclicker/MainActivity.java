@@ -2,17 +2,14 @@ package com.example.autoclicker;
 
 import android.Manifest;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -30,14 +27,14 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** 主界面:配置步骤、设置循环/倒计时、启动/停止无障碍服务。 */
+/** 主界面:脚本管理、配置动作(含条件)、设置循环/倒计时、启动/停止服务。 */
 public class MainActivity extends AppCompatActivity {
 
     private JSONArray steps;
+    private JSONArray scripts;
     private StepAdapter adapter;
     private ListView listView;
-    private TextView tvEmpty;
-    private TextView tvStatus;
+    private TextView tvEmpty, tvStatus, tvScript;
     private Button btnToggle;
     private EditText etLoop, etCountdown;
 
@@ -48,65 +45,64 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        steps = Steps.load(this);
         listView = findViewById(R.id.list);
         tvEmpty = findViewById(R.id.tv_empty);
         tvStatus = findViewById(R.id.tv_status);
+        tvScript = findViewById(R.id.tv_script);
         btnToggle = findViewById(R.id.btn_toggle);
         etLoop = findViewById(R.id.et_loop);
         etCountdown = findViewById(R.id.et_countdown);
 
-        etLoop.setText(String.valueOf(Steps.loopInterval(this)));
-        etCountdown.setText(String.valueOf(Steps.countdown(this)));
+        loadCurrent();
 
         adapter = new StepAdapter();
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override public void onItemClick(AdapterView<?> p, View v, final int pos, long id) {
-                showEditDialog(pos);
-            }
-        });
-        listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() {
-            @Override public boolean onItemLongClick(AdapterView<?> p, View v, final int pos, long id) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(Steps.describe(steps.optJSONObject(pos)))
-                        .setItems(new String[]{"上移", "下移", "删除"}, (d, w) -> {
-                            if (w == 0 && pos > 0) swap(pos, pos - 1);
-                            else if (w == 1 && pos < steps.length() - 1) swap(pos, pos + 1);
-                            else if (w == 2) { steps.remove(pos); persist(); }
-                        }).show();
-                return true;
-            }
+        listView.setOnItemClickListener((p, v, pos, id) -> showEditDialog(pos));
+        listView.setOnItemLongClickListener((p, v, pos, id) -> {
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(Steps.describe(steps.optJSONObject(pos)))
+                    .setItems(new String[]{"上移", "下移", "删除"}, (d, w) -> {
+                        if (w == 0 && pos > 0) swap(pos, pos - 1);
+                        else if (w == 1 && pos < steps.length() - 1) swap(pos, pos + 1);
+                        else if (w == 2) { steps.remove(pos); persist(); }
+                    }).show();
+            return true;
         });
 
         findViewById(R.id.btn_add).setOnClickListener(v -> showAddMenu());
         btnToggle.setOnClickListener(v -> onToggle());
+        findViewById(R.id.btn_script).setOnClickListener(v -> showScriptMenu());
+        findViewById(R.id.btn_script_new).setOnClickListener(v -> newScript());
+        findViewById(R.id.btn_script_rename).setOnClickListener(v -> renameScript());
+        findViewById(R.id.btn_script_delete).setOnClickListener(v -> deleteScript());
 
         requestNotifPermission();
-        updateStatus();
+        refreshUI();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        updateStatus();
+        refreshUI();
     }
 
-    private void requestNotifPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                        != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
-        }
+    private void loadCurrent() {
+        scripts = Steps.loadScripts(this);
+        steps = Steps.currentSteps(this);
+        etLoop.setText(String.valueOf(Steps.loopInterval(this)));
+        etCountdown.setText(String.valueOf(Steps.countdown(this)));
     }
 
-    private void updateStatus() {
+    private void refreshUI() {
+        int idx = Steps.currentIndex(this);
+        tvScript.setText("脚本 " + (idx + 1) + "/" + scripts.length() + " · "
+                + Steps.scriptName(scripts.optJSONObject(idx)));
         boolean enabled = isAccessibilityEnabled();
         boolean running = ClickerService.instance != null && ClickerService.instance.isRunning();
-        tvStatus.setText("无障碍服务:" + (enabled ? "已开启" : "未开启")
-                + "   |   状态:" + (running ? "运行中" : "已停止"));
+        tvStatus.setText("无障碍:" + (enabled ? "已开启" : "未开启") + " | 状态:" + (running ? "运行中" : "已停止"));
         btnToggle.setText(running ? "停止" : "开始");
+        tvEmpty.setVisibility(steps.length() == 0 ? View.VISIBLE : View.GONE);
+        if (adapter != null) adapter.notifyDataSetChanged();
     }
 
     private boolean isAccessibilityEnabled() {
@@ -118,6 +114,15 @@ public class MainActivity extends AppCompatActivity {
             if (s.equalsIgnoreCase(target)) return true;
         }
         return false;
+    }
+
+    private void requestNotifPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
     }
 
     private void onToggle() {
@@ -136,7 +141,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             Toast.makeText(this, "服务尚未连接,稍等一下再试", Toast.LENGTH_SHORT).show();
         }
-        new android.os.Handler().postDelayed(this::updateStatus, 300);
+        new android.os.Handler().postDelayed(this::refreshUI, 300);
     }
 
     private void saveSettings() {
@@ -151,9 +156,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void persist() {
-        Steps.save(this, steps);
-        adapter.notifyDataSetChanged();
-        tvEmpty.setVisibility(steps.length() == 0 ? View.VISIBLE : View.GONE);
+        Steps.saveCurrentSteps(this, steps);
+        refreshUI();
     }
 
     private void swap(int a, int b) {
@@ -167,11 +171,86 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // ---------- 添加 / 编辑 ----------
+    // ---------- 脚本管理 ----------
+
+    private void showScriptMenu() {
+        String[] names = new String[scripts.length()];
+        for (int i = 0; i < scripts.length(); i++) {
+            names[i] = (i == Steps.currentIndex(this) ? "▶ " : "") + Steps.scriptName(scripts.optJSONObject(i));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("选择脚本")
+                .setItems(names, (d, w) -> {
+                    Steps.setCurrentIndex(this, w);
+                    loadCurrent();
+                    refreshUI();
+                }).show();
+    }
+
+    private void newScript() {
+        final EditText et = new EditText(this);
+        et.setHint("脚本名称");
+        new AlertDialog.Builder(this)
+                .setTitle("新建脚本")
+                .setView(et)
+                .setPositiveButton("创建", (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    if (name.isEmpty()) name = "脚本 " + (scripts.length() + 1);
+                    scripts.put(Steps.newScript(name));
+                    Steps.saveScripts(this, scripts);
+                    Steps.setCurrentIndex(this, scripts.length() - 1);
+                    loadCurrent();
+                    refreshUI();
+                    Toast.makeText(this, "已创建:" + name, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void renameScript() {
+        final EditText et = new EditText(this);
+        et.setText(Steps.scriptName(scripts.optJSONObject(Steps.currentIndex(this))));
+        new AlertDialog.Builder(this)
+                .setTitle("重命名脚本")
+                .setView(et)
+                .setPositiveButton("保存", (d, w) -> {
+                    String name = et.getText().toString().trim();
+                    JSONObject cur = scripts.optJSONObject(Steps.currentIndex(this));
+                    if (cur == null || name.isEmpty()) return;
+                    try { cur.put("name", name); } catch (JSONException ignored) { }
+                    Steps.saveScripts(this, scripts);
+                    refreshUI();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void deleteScript() {
+        if (scripts.length() <= 1) {
+            Toast.makeText(this, "至少保留一个脚本", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int idx = Steps.currentIndex(this);
+        String name = Steps.scriptName(scripts.optJSONObject(idx));
+        new AlertDialog.Builder(this)
+                .setTitle("删除脚本:" + name)
+                .setMessage("删除后无法恢复,确定吗?")
+                .setPositiveButton("删除", (d, w) -> {
+                    scripts.remove(idx);
+                    Steps.saveScripts(this, scripts);
+                    Steps.setCurrentIndex(this, Math.max(0, idx - 1));
+                    loadCurrent();
+                    refreshUI();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    // ---------- 添加 / 编辑动作 ----------
 
     private void showAddMenu() {
         new AlertDialog.Builder(this)
-                .setTitle("添加步骤")
+                .setTitle("添加动作")
                 .setItems(new String[]{"点击文字(识别屏幕)", "点击坐标", "上滑 / 下滑", "等待"}, (d, w) -> {
                     switch (w) {
                         case 0: editStep(null, Steps.TYPE_CLICK_TEXT); break;
@@ -208,6 +287,11 @@ public class MainActivity extends AppCompatActivity {
         EditText etDist = v.findViewById(R.id.et_dist);
         EditText etDur = v.findViewById(R.id.et_dur);
         EditText etWait = v.findViewById(R.id.et_wait);
+        // 条件控件
+        Spinner spCondMode = v.findViewById(R.id.sp_cond_mode);
+        EditText etCondText = v.findViewById(R.id.et_cond_text);
+        EditText etCondTimeout = v.findViewById(R.id.et_cond_timeout);
+        Spinner spCondFail = v.findViewById(R.id.sp_cond_fail);
 
         fText.setVisibility(View.GONE);
         fPoint.setVisibility(View.GONE);
@@ -239,8 +323,21 @@ public class MainActivity extends AppCompatActivity {
             if (old != null) etWait.setText(String.valueOf(old.optLong("ms", 500)));
         }
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(pos == null ? "添加步骤" : "编辑步骤")
+        // 恢复条件设置
+        if (old != null) {
+            String mode = old.optString("cond_mode", Steps.COND_NONE);
+            String[] modes = {Steps.COND_NONE, Steps.COND_CONTAINS, Steps.COND_NOT_CONTAINS,
+                    Steps.COND_EQUALS, Steps.COND_NOT_EQUALS};
+            for (int i = 0; i < modes.length; i++) {
+                if (modes[i].equals(mode)) { spCondMode.setSelection(i); break; }
+            }
+            etCondText.setText(old.optString("cond_text", ""));
+            etCondTimeout.setText(String.valueOf(old.optLong("cond_timeout", 0)));
+            spCondFail.setSelection(Steps.FAIL_ABORT.equals(old.optString("cond_on_fail")) ? 1 : 0);
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(pos == null ? "添加动作" : "编辑动作")
                 .setView(v)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("保存", (d, w) -> {
@@ -260,13 +357,20 @@ public class MainActivity extends AppCompatActivity {
                         } else if (Steps.TYPE_WAIT.equals(type)) {
                             o.put("ms", parseLong(etWait.getText().toString(), 500));
                         }
+                        // 条件
+                        String[] modes = {Steps.COND_NONE, Steps.COND_CONTAINS, Steps.COND_NOT_CONTAINS,
+                                Steps.COND_EQUALS, Steps.COND_NOT_EQUALS};
+                        o.put("cond_mode", modes[spCondMode.getSelectedItemPosition()]);
+                        o.put("cond_text", etCondText.getText().toString());
+                        o.put("cond_timeout", parseLong(etCondTimeout.getText().toString(), 0));
+                        o.put("cond_on_fail", spCondFail.getSelectedItemPosition() == 1
+                                ? Steps.FAIL_ABORT : Steps.FAIL_SKIP);
                         if (pos == null) steps.put(o); else steps.put(pos, o);
                         persist();
                     } catch (JSONException e) {
                         Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
                     }
-                });
-        b.show();
+                }).show();
     }
 
     // ---------- 列表适配器 ----------
