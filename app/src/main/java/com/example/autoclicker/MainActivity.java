@@ -39,6 +39,7 @@ public class MainActivity extends AppCompatActivity {
     private EditText etLoop, etCountdown;
 
     private static final int REQ_NOTIF = 1001;
+    private static final int REQ_OVERLAY = 1002;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -86,6 +87,16 @@ public class MainActivity extends AppCompatActivity {
         refreshUI();
     }
 
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_OVERLAY && OverlayManager.canDraw(this)) {
+            // 用户从悬浮窗权限设置返回,自动打开控制台
+            if (ClickerService.instance != null) ClickerService.instance.openControl();
+        }
+        refreshUI();
+    }
+
     private void loadCurrent() {
         scripts = Steps.loadScripts(this);
         steps = Steps.currentSteps(this);
@@ -99,8 +110,10 @@ public class MainActivity extends AppCompatActivity {
                 + Steps.scriptName(scripts.optJSONObject(idx)));
         boolean enabled = isAccessibilityEnabled();
         boolean running = ClickerService.instance != null && ClickerService.instance.isRunning();
-        tvStatus.setText("无障碍:" + (enabled ? "已开启" : "未开启") + " | 状态:" + (running ? "运行中" : "已停止"));
-        btnToggle.setText(running ? "停止" : "开始");
+        String overlay = OverlayManager.canDraw(this) ? "有" : "无";
+        tvStatus.setText("无障碍:" + (enabled ? "已开启" : "未开启")
+                + " | 悬浮窗:" + overlay + " | 状态:" + (running ? "运行中" : "已停止"));
+        btnToggle.setText("打开悬浮控制台");
         tvEmpty.setVisibility(steps.length() == 0 ? View.VISIBLE : View.GONE);
         if (adapter != null) adapter.notifyDataSetChanged();
     }
@@ -136,8 +149,23 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         saveSettings();
+        if (!OverlayManager.canDraw(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("需要悬浮窗权限")
+                    .setMessage("脚本运行需要悬浮控制台(开始/暂停)和点击位置提示,请授予悬浮窗权限。")
+                    .setPositiveButton("去授权", (d, w) -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            startActivityForResult(
+                                    new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+                                    REQ_OVERLAY);
+                        }
+                    })
+                    .setNegativeButton("取消", null)
+                    .show();
+            return;
+        }
         if (ClickerService.instance != null) {
-            ClickerService.instance.toggle();
+            ClickerService.instance.openControl();
         } else {
             Toast.makeText(this, "服务尚未连接,稍等一下再试", Toast.LENGTH_SHORT).show();
         }
